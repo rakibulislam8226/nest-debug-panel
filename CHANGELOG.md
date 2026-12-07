@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   panel. Set `bypassAppGuards: false` to keep the app's guards on the panel.
 
 ### Fixed
+- **Prisma `$extends` query hooks run again under auto-instrumentation.**
+  Auto-instrumentation wrapped `PrismaClient._request` bound to the base client.
+  Clients made with `$extends` call that method on themselves, and Prisma reads
+  their query extensions from `this`, so every extension's `$allOperations` /
+  model query hooks (for example tenant scoping or soft-delete filters) were
+  silently skipped. The wrapper now keeps the caller's `this`.
 - **Dashboard broken behind `app.setGlobalPrefix()`.** The page was served at
   `/api/__debug`, but its links and `fetch()` calls still went to `/__debug`
   and got 404s. They now follow the path the panel is actually mounted at.

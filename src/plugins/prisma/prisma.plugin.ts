@@ -247,10 +247,14 @@ export class PrismaPlugin implements DebugPlugin {
       }
       if (typeof target._request === 'function') {
         target[IN_PLACE] = true;
-        const original = target._request.bind(target);
-        target._request = (params: unknown) => {
+        const original = target._request;
+        // Keep the caller's `this`: clients made with `$extends` inherit this
+        // own property but call it on themselves, and Prisma reads the query
+        // extensions from `this._extensions`. Binding to the base client would
+        // silently skip every extension's query hooks (e.g. tenant scoping).
+        target._request = function (this: unknown, params: unknown) {
           const p = params as PrismaMiddlewareParams;
-          return plugin.runOperation(p?.model, p?.action, () => original(params));
+          return plugin.runOperation(p?.model, p?.action, () => original.call(this ?? target, params));
         };
       }
     } catch {

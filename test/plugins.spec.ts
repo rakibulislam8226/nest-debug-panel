@@ -217,6 +217,36 @@ describe('PrismaPlugin', () => {
     expect(count?.operation).toBe('count');
   });
 
+  it('keeps $extends query hooks when hooking _request in place', async () => {
+    // Mirrors Prisma 7: `_request` reads hooks from `this._extensions`, and an
+    // extended client inherits the base client's methods but has its own hooks.
+    const base = {
+      $connect: async () => {},
+      $extends: () => undefined,
+      _extensions: [] as string[],
+      async _request(this: { _extensions: string[] }, _params: unknown) {
+        return this._extensions;
+      },
+    };
+    const plugin = new PrismaPlugin();
+    plugin.register(pluginContext);
+    plugin.instrument(base);
+
+    const extended = Object.create(base) as typeof base;
+    extended._extensions = ['tenant-scope'];
+
+    const profile = makeProfile('prisma-extends');
+    await recorder.run(profile, async () => {
+      await expect(extended._request({ model: 'Ride', action: 'findMany' })).resolves.toEqual(['tenant-scope']);
+    });
+    await expect(base._request({ model: 'Ride', action: 'findMany' })).resolves.toEqual([]);
+    // A detached call (no receiver) falls back to the base client.
+    const detached = base._request as (params: unknown) => Promise<string[]>;
+    await expect(detached({ model: 'Ride', action: 'findMany' })).resolves.toEqual([]);
+    expect(profile.sql).toHaveLength(1); // still instrumented
+    expect(profile.sql[0]).toMatchObject({ model: 'Ride', operation: 'findMany' });
+  });
+
   it('is fail-open when a wrapped client cannot reconnect', async () => {
     const factory = { connect: jest.fn(async () => ({ queryRaw: async () => ({}) })) };
     const client = {
